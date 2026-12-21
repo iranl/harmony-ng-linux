@@ -477,10 +477,30 @@ static void *lirc_send_thread(void *arg) {
     return NULL;
 }
 
+uint32_t ir_i2s_part_air_us(const ir_i2s_part_t *p) {
+    if (!p) return 0;
+    uint64_t us = (uint64_t)p->lead_us + p->trail_us;
+    for (size_t i = 0; i < p->n; i++) us += p->v[i];
+    return us > UINT32_MAX ? UINT32_MAX : (uint32_t)us;
+}
+
+/* When this thread's last part started on air (its first pulse written), for GET /api/latency */
+static _Thread_local uint64_t s_last_start_ms;
+
+uint64_t ir_i2s_last_start_ms(void) {
+    return s_last_start_ms;
+}
+
+/* The Hub Pro 2400's IR port controller: a Linux system has none, its LIRC emitters send directly */
+void ir_i2s_set_port_controller(int required) {
+    (void)required;
+}
+
 int ir_i2s_tx_queue(ir_i2s_tx_t *tx, const ir_i2s_part_t *p) {
     if (!tx || !p) return -1;
     lirc_tx_set(tx, p->carrier_hz, p->duty);
     if (p->lead_us) sleep_until_us(now_us() + p->lead_us);
+    s_last_start_ms = now_us() / 1000u;
 
     int rc = 0;
     if (tx->nfds == 1) {
