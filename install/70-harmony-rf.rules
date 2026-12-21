@@ -1,0 +1,3 @@
+# A USB radio for Harmony RF remotes (the nRF52840 dongle that answers as the Hub's CC2544): a
+# stable name for its hidraw node, and hub_rf starts when it is plugged in (hub_rf.service)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="cafe", ATTRS{idProduct}=="4012", SYMLINK+="harmony-rf", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hub_rf.service"

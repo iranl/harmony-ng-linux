@@ -37,14 +37,19 @@ done
 command -v systemctl >/dev/null || { echo "systemd not found: this installer needs it." >&2; exit 1; }
 
 UNITS="hub_daemon.service hub_btstack.service"
+# hub_rf: only with a USB radio for Harmony RF remotes; the radio's udev rule starts it
+RF_UNIT="hub_rf.service"
+RF_RULE="/etc/udev/rules.d/70-harmony-rf.rules"
 
 if [ "$UNINSTALL" = 1 ]; then
-  for u in $UNITS; do
+  for u in $UNITS $RF_UNIT; do
     systemctl disable --now "$u" 2>/dev/null || true
     rm -f "/etc/systemd/system/$u"
   done
+  rm -f "$RF_RULE"
+  udevadm control --reload 2>/dev/null || true
   systemctl daemon-reload
-  rm -f /data/harmony/bin/hub_daemon /data/harmony/bin/hub_btstack /data/harmony/bin/hub_fetch \
+  rm -f /data/harmony/bin/hub_daemon /data/harmony/bin/hub_btstack /data/harmony/bin/hub_fetch /data/harmony/bin/hub_rf \
         /data/harmony/bin/hub_btstack_run.sh /data/harmony/bin/safe_reboot.sh /data/harmony/lib/libbearssl.so.0
   echo "Removed. Settings stay in /data/harmony; the web UI in /cache/www."
   echo "To use BlueZ again: systemctl enable --now bluetooth"
@@ -75,11 +80,12 @@ if ! command -v wget >/dev/null; then
   fi
 fi
 
-for u in $UNITS; do systemctl stop "$u" 2>/dev/null || true; done
+for u in $RF_UNIT $UNITS; do systemctl stop "$u" 2>/dev/null || true; done
 
 mkdir -p /data/harmony/bin /data/harmony/lib /data/harmony/config /data/harmony/plugins /cache/www
 install -m 755 "$FROM/hub_daemon" "$FROM/hub_btstack" "$FROM/hub_fetch" /data/harmony/bin/
 install -m 644 "$FROM/lib/libbearssl.so.0" /data/harmony/lib/
+[ -f "$FROM/hub_rf" ] && install -m 755 "$FROM/hub_rf" /data/harmony/bin/
 install -m 755 "$HERE/hub_btstack_run.sh" "$HERE/safe_reboot.sh" /data/harmony/bin/
 
 if [ -n "$WWW" ]; then
@@ -91,7 +97,7 @@ if [ -n "$WWW" ]; then
     echo "--www $WWW: not a folder or a file" >&2; exit 1
   fi
   echo "Web UI installed in /cache/www."
-elif [ ! -f /cache/www/index.html ]; then
+elif [ ! -f /cache/www/index.html ] && [ ! -f /cache/www/index.html.gz ]; then
   echo "note: no web UI (--www): the API answers on port 8089, the page itself is missing."
 fi
 if [ -d /data/harmony/www ] && [ ! -L /data/harmony/www ]; then
@@ -100,6 +106,11 @@ fi
 ln -sfn /cache/www /data/harmony/www
 
 install -m 644 "$HERE/hub_daemon.service" "$HERE/hub_btstack.service" /etc/systemd/system/
+if [ -f /data/harmony/bin/hub_rf ]; then
+  install -m 644 "$HERE/hub_rf.service" /etc/systemd/system/
+  install -m 644 "$HERE/70-harmony-rf.rules" "$RF_RULE"
+  udevadm control --reload 2>/dev/null || true
+fi
 systemctl daemon-reload
 if systemctl is-enabled bluetooth.service >/dev/null 2>&1 || systemctl is-active bluetooth.service >/dev/null 2>&1; then
   echo "Stopping and disabling bluetooth.service (BlueZ): hub_btstack uses the controller itself."
@@ -109,6 +120,10 @@ systemctl enable $UNITS >/dev/null 2>&1
 if [ "$START" = 1 ]; then
   systemctl start $UNITS
   echo "Started. Web UI and API: http://$(hostname).local:8089/"
+  if [ -f "$RF_RULE" ]; then
+    # a radio already plugged in: let its rule start hub_rf now
+    udevadm trigger --subsystem-match=hidraw --action=add 2>/dev/null || true
+  fi
 else
   echo "Installed and enabled; starts at the next boot (or: systemctl start $UNITS)."
 fi

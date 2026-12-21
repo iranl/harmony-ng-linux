@@ -3,8 +3,9 @@
 Run [harmony-ng](https://github.com/iranl/harmony-ng) on a Linux system with systemd instead of a
 Logitech Harmony Hub: a Raspberry Pi with Raspberry Pi OS (64-bit) or Debian, or any Linux host whose
 kernel drives an IR LED and receiver. Activities, devices, IR, Bluetooth (remotes and Bluetooth HID
-output), plugins, MQTT, Home Assistant and the web UI are harmony-ng's own. Harmony RF remotes are not
-supported: a Pi has no CC2544 radio.
+output), plugins, MQTT, Home Assistant and the web UI are harmony-ng's own. Harmony RF remotes
+(Harmony Elite, Companion) work through an nRF52840 USB dongle in place of the Hub's CC2544 radio
+([RF remotes](#rf-remotes)).
 
 **Work in progress.** Builds and tests run on arm64 and x86_64, in containers, with the kernel's
 `rc-loopback` IR device and BlueZ's virtual Bluetooth controllers. The first hardware tests are on a
@@ -36,6 +37,7 @@ Core keeps no Linux-specific code; changes core needs go there as pull requests.
 | hub_id | mfg partition (else the ath0 MAC) | the Wi-Fi adapter's MAC (else the default route's adapter) |
 | IR | `/dev/i2s` | the kernel's LIRC devices (`/dev/lirc*`) |
 | Bluetooth | CSR8811 over BCSP | the board's controller as `hci0`, over the HCI user channel |
+| RF remotes | CC2544 on SPI (`/dev/rfspi`) | an nRF52840 USB dongle (`/dev/harmony-rf`), [RF remotes](#rf-remotes) |
 | Plugins | all | `linux-<arch>` builds (harmony-ng-plugins' `PLATFORM=linux-arm64` ..., not published in its `repository.json` yet; install the archive by hand) and `"platform": "any"` ones. `ps5-wake`'s cold wake needs the Hub's CSR8811 and is skipped |
 
 `GET /api/system-info` reports `"platform": "linux"`. The reporting routes (`/api/network-status`,
@@ -69,7 +71,8 @@ sudo sh install/install.sh --www harmony-webui-<version>.tar.gz
 ```
 
 It installs the programs into `/data/harmony/bin` (the Hub's layout, which every path in hub_daemon
-uses), the web UI into `/cache/www`, and two services:
+uses), the web UI into `/cache/www`, and two services (and `hub_rf.service` for RF remotes, see
+[RF remotes](#rf-remotes)):
 
 - `hub_daemon.service`: the web UI and the API on port 8089 (`http://<hostname>.local:8089/`)
 - `hub_btstack.service`: Bluetooth. It stops and disables BlueZ's `bluetooth.service`: hub_btstack
@@ -82,6 +85,26 @@ uses), the web UI into `/cache/www`, and two services:
 
 It also installs `wget` when missing (plugin downloads use it). Settings stay in `/data/harmony` across
 installs and an uninstall. Logs: `journalctl -u hub_daemon -u hub_btstack`, and `/tmp/hub-btstack.log`.
+
+## RF remotes
+
+Harmony RF remotes need a 2.4 GHz radio that talks like the Hub's CC2544. The
+[harmony-ng-rf-dongle](https://github.com/Harmony-NG/harmony-ng-rf-dongle) firmware turns an nRF52840
+USB dongle (Nordic PCA10059 or a compatible one) into one; its README explains how to flash it.
+
+- `install.sh` installs `hub_rf` (when the build has it: a core with harmony-ng#953), the udev rule
+  `/etc/udev/rules.d/70-harmony-rf.rules` and `hub_rf.service`. The rule names the dongle
+  `/dev/harmony-rf` and starts `hub_rf` when it is plugged in; unplugging stops it.
+- `hub_rf` uses the dongle through `RF_SPI_DEV=/dev/harmony-rf`. There is no Pair button
+  (`RF_PAIR_BUTTON_DEV=none`): pair from the web UI, or with
+  `curl -X POST 'http://127.0.0.1:8092/api/rf/pair?slot=1'`, then start pairing on the remote. A board
+  with a button sets its input device in a drop-in (`systemctl edit hub_rf`).
+- A remote must run a harmony-ng `remote_ui` that takes frames with sub-ID `0x13` (harmony-ng#953):
+  with an older one it pairs and sends, but receives nothing from the dongle. Update it first, over
+  USB or from a Harmony Hub.
+
+Tested with a Harmony Elite on an aarch64 Linux box: pairing, buttons, activity and config sync, and
+remote updates over RF. Logs: `journalctl -u hub_rf`.
 
 ## Raspberry Pi wiring
 

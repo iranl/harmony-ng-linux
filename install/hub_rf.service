@@ -1,0 +1,14 @@
+[Unit]
+Description=harmony-ng RF remotes (hub_rf on the USB radio /dev/harmony-rf)
+# Runs while the radio is plugged in: 70-harmony-rf.rules starts it, unplugging stops it
+BindsTo=dev-harmony\x2drf.device
+After=dev-harmony\x2drf.device hub_daemon.service
+
+[Service]
+Environment=RF_SPI_DEV=/dev/harmony-rf
+# The Hub's Pair button: none here (event0 may be a keyboard). A board with one sets its node
+# in a drop-in (systemctl edit hub_rf): Environment=RF_PAIR_BUTTON_DEV=/dev/input/eventN
+Environment=RF_PAIR_BUTTON_DEV=none
+ExecStart=/data/harmony/bin/hub_rf
+Restart=always
+RestartSec=5
